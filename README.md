@@ -2,8 +2,6 @@
 
 A conversational RAG-based support agent built for the UofT Rotman LLM course (Team 11).
 
-> 🚀 **Live App:** [https://app-rag-nm2hjwl2nh5r6ogrib68df.streamlit.app/](https://app-rag-nm2hjwl2nh5r6ogrib68df.streamlit.app/)
-
 It answers GitHub documentation questions with citations, handles support operations (tickets, billing, user registration, plan upgrades), enforces guardrails, and supports voice I/O.
 
 ---
@@ -58,9 +56,9 @@ Streamlit UI + SQLite persistence + optional voice output
 
 | Component | Technology |
 |---|---|
-| Chat endpoint | Course final-project endpoint (OpenAI-compatible) |
-| Embeddings endpoint | Course A2 endpoint (OpenAI-compatible) |
-| Embedding model | BAAI/bge-base-en-v1.5 |
+| Chat endpoint | Groq API (llama-3.1-8b-instant, OpenAI-compatible) |
+| Embeddings endpoint | Local sentence-transformers (all-MiniLM-L6-v2) |
+| Embedding model | all-MiniLM-L6-v2 |
 | Vector DB | ChromaDB |
 | Persistence | SQLite |
 | UI | Streamlit |
@@ -114,15 +112,15 @@ finsight-rag/
 
 ---
 
-## Endpoint Requirements (Course-Compliant)
+## Endpoint Requirements
 
 | Item | Value |
 |---|---|
-| Chat base URL | `https://rsm-8430-finalproject.bjlkeng.io/v1` |
-| Embeddings base URL | `https://rsm-8430-a2.bjlkeng.io/v1` |
-| API key | Student ID (from `ID.txt`, line 3) |
-| LLM model field | `IGNORED` by course server |
-| Embedding model | `BAAI/bge-base-en-v1.5` |
+| Chat base URL | `https://api.groq.com/openai/v1` |
+| LLM model | `llama-3.1-8b-instant` |
+| API key | Groq free API key (see https://console.groq.com) |
+| Embeddings | Local — `all-MiniLM-L6-v2` via sentence-transformers |
+| Vector DB | ChromaDB (local, persisted to `data/chroma_db/`) |
 
 > **Important:** Ingestion and query-time embeddings must use the same embedding endpoint/model. The app defaults to strict course endpoint compliance.
 
@@ -151,15 +149,14 @@ Optional voice packages:
 pip install SpeechRecognition pyttsx3 pyaudio
 ```
 
-### 3. Create `ID.txt` in project root
+### 3. Set up environment variables
 
-Use exactly 3 lines:
-
-```text
-Your Name
-your.email@utoronto.ca
-YOUR_STUDENT_ID
+```bash
+cp .env.example .env
+# Edit .env and add your Groq API key
 ```
+
+Get a free Groq API key at https://console.groq.com
 
 ### 4. Prepare data folders
 
@@ -241,10 +238,10 @@ Hosted deployments are typically slower than local runs due to:
 
 | Issue | Fix |
 |---|---|
-| `Student ID not found` | Create `ID.txt` with student ID on line 3 |
 | `Chroma collection missing` | Run `python3 -m ingestion.ingest` |
 | `No docs found` | Run `python3 ingestion/scraper.py` first |
-| Bad answers after endpoint change | Restore course endpoints + re-ingest |
+| LLM not responding | Check QWEN_API_KEY in .env is a valid Groq key |
+| Bad answers after endpoint change | Update .env and restart — no re-ingestion needed |
 | Embedding/query mismatch | Ensure ingestion and retrieval use the same embedding endpoint |
 | Voice dependency errors | Install `SpeechRecognition`, `pyttsx3`, `pyaudio` |
 | Answer appears instantly (no typewriter effect) | Set `STREAMING_WORD_DELAY_SEC` > 0 and restart |
