@@ -5,6 +5,7 @@ pypdf>=3.0.0
 # ── LLM + Embeddings (course OpenAI-compatible endpoint) ──────────
 openai>=1.0.0
 langchain-core>=0.1.0
+sentence-transformers>=2.2.2
 
 # ── Web scraping ───────────────────────────────────────────────────
 requests>=2.31.0

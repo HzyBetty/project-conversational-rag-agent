@@ -3,14 +3,15 @@ configs/settings.py
 ────────────────────────────────────────────────────────────────
 Central configuration for the GitHub Documentation Assistant.
 
-ENDPOINT DETAILS (per professor's final project instructions):
+ENDPOINT DETAILS (updated for a free embedding fallback):
     - LLM / chat    : https://rsm-8430-finalproject.bjlkeng.io/v1
-    - Embeddings    : https://rsm-8430-a2.bjlkeng.io/v1
+    - Embedding     : local all-MiniLM-L6-v2 (via sentence-transformers)
+    - Remote embeddings are still supported via EMBEDDING_PROVIDER=remote
     - API key       : your student ID (read from ID.txt line 3)
     - LLM model     : IGNORED (server ignores model name)
-    - Embedding     : BAAI/bge-base-en-v1.5
 ────────────────────────────────────────────────────────────────
 """
+
 
 import os
 import yaml
@@ -46,13 +47,14 @@ class Settings(BaseModel):
 
     # ── LLM — Final project chat endpoint ────────────────────────────────
     qwen_api_key:    str
-    qwen_base_url:   str   = "https://rsm-8430-finalproject.bjlkeng.io/v1"
-    llm_model:       str   = "IGNORED"
+    qwen_base_url:   str   = "https://api.groq.com/openai/v1"
+    llm_model:       str   = "llama-3.1-8b-instant"
     llm_temperature: float = 0.0
 
-    # ── Embeddings — A2 endpoint (per professor's instructions) ───────────
+    # ── Embeddings — local sentence-transformers by default ───────────────
+    embedding_provider: str = "local"
     embedding_base_url: str = "https://rsm-8430-a2.bjlkeng.io/v1"
-    embedding_model:    str = "BAAI/bge-base-en-v1.5"
+    embedding_model:    str = "all-MiniLM-L6-v2"
 
     # ── ChromaDB ──────────────────────────────────────────────────────────
     chroma_persist_dir:     str = str(DATA_DIR / "chroma_db")
@@ -91,15 +93,16 @@ def load_settings() -> Settings:
         qwen_api_key=student_id,
         qwen_base_url=os.getenv(
             "QWEN_BASE_URL",
-            "https://rsm-8430-finalproject.bjlkeng.io/v1",
+            "https://api.groq.com/openai/v1",
         ),
-        llm_model=os.getenv("LLM_MODEL", "IGNORED"),
+        llm_model=os.getenv("LLM_MODEL", "llama-3.1-8b-instant"),
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.0")),
+        embedding_provider=os.getenv("EMBEDDING_PROVIDER", "local"),
         embedding_base_url=os.getenv(
             "EMBEDDING_BASE_URL",
             "https://rsm-8430-a2.bjlkeng.io/v1",
         ),
-        embedding_model=os.getenv("EMBEDDING_MODEL", "BAAI/bge-base-en-v1.5"),
+        embedding_model=os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2"),
         chroma_persist_dir=os.getenv(
             "CHROMA_PERSIST_DIR",
             str(DATA_DIR / "chroma_db"),
@@ -152,5 +155,6 @@ def setup_logging(settings: Settings) -> None:
     logger.info(
         f"GitHub Docs Agent | "
         f"endpoint={settings.qwen_base_url} | "
+        f"embed_provider={settings.embedding_provider} | "
         f"embedding={settings.embedding_model}"
     )

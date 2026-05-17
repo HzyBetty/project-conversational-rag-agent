@@ -252,14 +252,17 @@ class RAGChain:
         ]
 
     def _call_llm(self, messages: List[dict]) -> str:
-        """Call the Qwen endpoint and return generated text."""
-        response = self.client.chat.completions.create(
-            model=self.settings.llm_model,
-            messages=messages,
-            temperature=self.settings.llm_temperature,
-            max_tokens=512,
-        )
-        return response.choices[0].message.content.strip()
+        try:
+            response = self.client.chat.completions.create(
+                model=self.settings.llm_model,
+                messages=messages,
+                temperature=self.settings.llm_temperature,
+                max_tokens=512,
+            )
+            return response.choices[0].message.content.strip()
+        except Exception as e:
+            logger.error(f"LLM call failed: {e}")
+            return "INSUFFICIENT_EVIDENCE"
 
     def _resolve_search_query(
         self,
@@ -467,12 +470,15 @@ class RAGChain:
         # yield it word by word with a small delay so st.write_stream() renders
         # it progressively, exactly like ChatGPT-style typewriter output.
         def _token_gen() -> Generator[str, None, None]:
-            answer = self._call_llm(messages)
-            words  = answer.split(" ")
-            for i, word in enumerate(words):
-                # Preserve trailing space on every word except the last
-                yield word if i == len(words) - 1 else word + " "
-                time.sleep(0.02)   # ~50 words/sec — natural reading pace
+            try:
+                answer = self._call_llm(messages)
+                words  = answer.split(" ")
+                for i, word in enumerate(words):
+                    yield word if i == len(words) - 1 else word + " "
+                    time.sleep(0.02)
+            except Exception as exc:
+                logger.error(f"Token generation failed: {exc}")
+                yield "INSUFFICIENT_EVIDENCE"
 
         return StreamingSetup(
             sources=top_chunks,

@@ -1,11 +1,11 @@
 """
 retrieval/vector_retriever.py
 ────────────────────────────────────────────────────────────────
-Semantic search over ChromaDB using the course A2 embeddings API.
+Semantic search over ChromaDB using local embeddings by default.
 
-NOTE: Must use the same embedding endpoint + model as ingestion.
-      Both use https://rsm-8430-a2.bjlkeng.io/v1 with
-      BAAI/bge-base-en-v1.5 via the OpenAI-compatible API.
+NOTE: The default embedding provider is now local sentence-transformers
+      with all-MiniLM-L6-v2. The legacy A2 OpenAI-compatible endpoint is
+      still available when EMBEDDING_PROVIDER=remote.
 ────────────────────────────────────────────────────────────────
 """
 
@@ -58,13 +58,25 @@ class VectorRetriever:
     def __init__(self, settings):
         logger.info("Initialising VectorRetriever")
 
-        # A2 embeddings client — same endpoint and model used in ingestion
-        self.embed_client = OpenAI(
-            api_key=settings.qwen_api_key,
-            base_url=settings.embedding_base_url,
-        )
+        self.embedding_provider = settings.embedding_provider
         self.embedding_model = settings.embedding_model
         self.top_k_retrieval = settings.top_k_retrieval
+
+        if self.embedding_provider == "local":
+            try:
+                from sentence_transformers import SentenceTransformer
+            except ImportError as exc:
+                raise ImportError(
+                    "sentence-transformers is required for local embeddings. "
+                    "Install with: pip install -r requirements.txt"
+                ) from exc
+
+            self.embed_client = SentenceTransformer(self.embedding_model)
+        else:
+            self.embed_client = OpenAI(
+                api_key=settings.qwen_api_key,
+                base_url=settings.embedding_base_url,
+            )
 
         # Connect to ChromaDB
         self.chroma_client = chromadb.PersistentClient(
@@ -77,7 +89,8 @@ class VectorRetriever:
                 name=settings.chroma_collection_name
             )
             logger.success(
-                f"VectorRetriever ready | "
+                f"VectorRetriever ready | provider={self.embedding_provider} "
+                f"model={self.embedding_model} | "
                 f"collection='{settings.chroma_collection_name}' | "
                 f"{self.collection.count()} chunks indexed"
             )
@@ -100,12 +113,18 @@ class VectorRetriever:
 
         k = top_k or self.top_k_retrieval
 
-        # Embed query via A2 API
-        response = self.embed_client.embeddings.create(
-            model=self.embedding_model,
-            input=query.strip(),
-        )
-        query_embedding = response.data[0].embedding
+        if self.embedding_provider == "local":
+            query_embedding = self.embed_client.encode(
+                query.strip(),
+                convert_to_numpy=True,
+                normalize_embeddings=True,
+            ).tolist()
+        else:
+            response = self.embed_client.embeddings.create(
+                model=self.embedding_model,
+                input=query.strip(),
+            )
+            query_embedding = response.data[0].embedding
 
         # Query ChromaDB
         raw = self.collection.query(

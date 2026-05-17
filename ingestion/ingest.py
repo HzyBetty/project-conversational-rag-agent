@@ -2,14 +2,12 @@
 ingestion/ingest.py
 ────────────────────────────────────────────────────────────────
 Main ingestion pipeline. Loads scraped GitHub Docs JSON files
-into ChromaDB using the course A2 embeddings endpoint.
+into ChromaDB using a local free embedding model by default.
 
 NOTE ON EMBEDDINGS:
-    Per professor's instructions, embeddings use the A2 API
-    endpoint (https://rsm-8430-a2.bjlkeng.io/v1) with the
-    BAAI/bge-base-en-v1.5 model via the OpenAI-compatible
-    embeddings API. The same endpoint and model are used at
-    query time so vectors are always compatible.
+    The default embedding provider is now local sentence-transformers
+    using all-MiniLM-L6-v2. The legacy A2 OpenAI-compatible endpoint
+    remains supported when EMBEDDING_PROVIDER=remote.
 
 HOW TO RUN:
     python -m ingestion.ingest
@@ -86,10 +84,38 @@ def load_github_docs(github_docs_dir: Path) -> List[dict]:
     return chunks
 
 
-def embed_texts(client: OpenAI, texts: List[str], model: str) -> List[List[float]]:
-    """Embed a batch of texts using the A2 OpenAI-compatible embeddings endpoint."""
+def create_embedding_client(settings):
+    """Return either a local encoder or the OpenAI-compatible A2 embedding client."""
+    if settings.embedding_provider == "local":
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError as exc:
+            raise ImportError(
+                "sentence-transformers is required for local embeddings. "
+                "Install with: pip install -r requirements.txt"
+            ) from exc
+
+        return SentenceTransformer(settings.embedding_model)
+
+    return OpenAI(
+        api_key=settings.qwen_api_key,
+        base_url=settings.embedding_base_url,
+    )
+
+
+def embed_texts(client, texts: List[str], settings) -> List[List[float]]:
+    """Embed a batch of texts using either local or remote embeddings."""
+    if settings.embedding_provider == "local":
+        embeddings = client.encode(
+            texts,
+            show_progress_bar=False,
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+        )
+        return [emb.tolist() for emb in embeddings]
+
     response = client.embeddings.create(
-        model=model,
+        model=settings.embedding_model,
         input=texts,
     )
     # Returns embeddings in the same order as input
@@ -103,13 +129,15 @@ def run_ingestion(data_dir: Path, settings) -> dict:
     if not chunks:
         return {"status": "error", "message": "No chunks found"}
 
-    # A2 embeddings endpoint (per professor's instructions)
-    logger.info(f"Connecting to embeddings endpoint: {settings.embedding_base_url}")
-    embed_client = OpenAI(
-        api_key=settings.qwen_api_key,
-        base_url=settings.embedding_base_url,
+    logger.info(
+        f"Embedding provider={settings.embedding_provider} | "
+        f"model={settings.embedding_model}"
     )
-    logger.success(f"Embeddings client ready | model={settings.embedding_model}")
+    embed_client = create_embedding_client(settings)
+    logger.success(
+        f"Embeddings client ready | provider={settings.embedding_provider} "
+        f"model={settings.embedding_model}"
+    )
 
     # ChromaDB
     chroma_client = chromadb.PersistentClient(
@@ -126,7 +154,7 @@ def run_ingestion(data_dir: Path, settings) -> dict:
     )
 
     # Embed and store in batches
-    logger.info(f"Embedding {len(chunks)} chunks via A2 API...")
+    logger.info(f"Embedding {len(chunks)} chunks using provider={settings.embedding_provider}...")
     start  = time.time()
     stored = 0
 
@@ -134,7 +162,7 @@ def run_ingestion(data_dir: Path, settings) -> dict:
         batch = chunks[batch_start: batch_start + BATCH_SIZE]
         texts = [c["text"] for c in batch]
 
-        embeddings = embed_texts(embed_client, texts, settings.embedding_model)
+        embeddings = embed_texts(embed_client, texts, settings)
 
         collection.upsert(
             ids=[c["chunk_id"] for c in batch],

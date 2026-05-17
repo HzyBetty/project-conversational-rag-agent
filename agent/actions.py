@@ -14,6 +14,7 @@ ACTION 5 — upgrade_plan     (SINGLE-TURN) — updates existing user's plan in 
 import re
 from dataclasses import dataclass
 from typing import Optional
+from loguru import logger
 
 VALID_CATEGORIES = {
     "1": "Account & Authentication",
@@ -351,15 +352,22 @@ def handle_check_ticket(user_message: str, session_state, rag_chain=None) -> str
 
     # ── Append RAG guidance if available ──────────────────
     if rag_chain and ticket:
-        rag_response = rag_chain.ask(question=ticket["description"])
-        if rag_response.is_supported:
-            ticket_response += (
-                "\n\n---\n\n"
-                "💡 **Suggested guidance based on your issue:**\n\n"
-                + rag_response.formatted_answer()
+        try:
+            rag_response = rag_chain.ask(
+                question=ticket["description"],
+                session_id=None,
+                session_state=None,
             )
+            if rag_response.is_supported:
+                ticket_response += (
+                    "\n\n---\n\n"
+                    "💡 **Suggested guidance based on your issue:**\n\n"
+                    + rag_response.formatted_answer()
+                )
+        except Exception as e:
+            logger.warning(f"RAG guidance for ticket failed: {e}")
 
-    return ticket_response  # ← single return at the end
+    return ticket_response
 
 # ── Action 3: Check Billing Plan (Single-turn) ─────────────────────────────────
 
